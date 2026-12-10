@@ -1,0 +1,11 @@
+{
+ "questions": 50,
+ "correctSource": 50,
+ "correctSourcePercent": 100.0,
+ "retrievalHit": 50,
+ "answered": 50,
+ "outOfScope": 10,
+ "refusedOutOfScope": 10,
+ "medianSeconds": 0.51,
+ "p95Seconds": 5.276
+}

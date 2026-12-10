@@ -1,0 +1,12 @@
+{
+  "name": "versadoc-ui-tests",
+  "private": true,
+  "scripts": {
+    "test": "node scenarios.js",
+    "test:workspace": "node workspace.js",
+    "test:theme": "node theme.js"
+  },
+  "devDependencies": {
+    "playwright": "1.65.2"
+  }
+}

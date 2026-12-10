@@ -1,0 +1,962 @@
+openapi: 3.0.3
+info:
+  title: VersaDoc API
+  version: 1.0.0
+  description: >
+    REST API информационной системы версионирования документов VersaDoc.
+    Опубликованные версии документов неизменяемы; актуальной считается единственная опубликованная версия.
+    Авторы могут редактировать и удалять черновики, а откат создаёт новую опубликованную версию.
+    Ошибки возвращаются в формате application/problem+json (RFC 9457).
+servers:
+  - url: https://versadoc.example.org/api/v1
+tags:
+  - name: Auth
+  - name: Documents
+  - name: Versions
+  - name: Assistant
+  - name: Admin
+  - name: Reference
+security:
+  - bearerAuth: []
+paths:
+  /health:
+    get:
+      summary: Проверка работоспособности (без аутентификации)
+      security: []
+      responses:
+        '200':
+          description: Сервис работает
+          content:
+            application/json:
+              schema: { type: object, properties: { status: { type: string, example: UP } } }
+  /auth/login:
+    post:
+      operationId: login
+      tags: [Auth]
+      summary: Вход по адресу электронной почты и паролю
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/LoginRequest' }
+      responses:
+        '200':
+          description: Токены доступа
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TokenResponse' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '429': { $ref: '#/components/responses/Problem' }
+  /auth/refresh:
+    post:
+      operationId: refreshToken
+      tags: [Auth]
+      summary: Обновление токена доступа
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [refreshToken]
+              properties:
+                refreshToken: { type: string }
+      responses:
+        '200':
+          description: Новый токен доступа
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TokenResponse' }
+        '401': { $ref: '#/components/responses/Problem' }
+  /documents:
+    get:
+      operationId: listDocuments
+      tags: [Documents]
+      summary: Каталог документов, доступных пользователю
+      description: Для каждого документа возвращается актуальная версия (или версия на дату asOf).
+      parameters:
+        - { name: workspaceId, in: query, schema: { type: integer, format: int64 } }
+        - { name: typeId, in: query, schema: { type: integer } }
+        - { name: q, in: query, description: Часть названия, schema: { type: string, maxLength: 200 } }
+        - { name: asOf, in: query, description: 'Показать версии, действовавшие на дату', schema: { type: string, format: date } }
+        - { name: page, in: query, schema: { type: integer, minimum: 0, default: 0 } }
+        - { name: size, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 20 } }
+      responses:
+        '200':
+          description: Страница документов
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DocumentPage' }
+        '401': { $ref: '#/components/responses/Problem' }
+    post:
+      operationId: createDocument
+      tags: [Documents]
+      summary: Создание документа с первой версией (роль «Автор»)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/DocumentCreate' }
+      responses:
+        '201':
+          description: Документ создан
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DocumentCard' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+  /documents/{documentId}:
+    get:
+      operationId: getDocument
+      tags: [Documents]
+      summary: Карточка документа
+      parameters:
+        - { $ref: '#/components/parameters/DocumentId' }
+      responses:
+        '200':
+          description: Карточка документа
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DocumentCard' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+  /documents/{documentId}/versions:
+    get:
+      operationId: listVersions
+      tags: [Versions]
+      summary: История версий документа
+      parameters:
+        - { $ref: '#/components/parameters/DocumentId' }
+      responses:
+        '200':
+          description: Версии от новых к старым
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/VersionSummary' }
+        '404': { $ref: '#/components/responses/Problem' }
+    post:
+      operationId: saveVersion
+      tags: [Versions]
+      summary: Сохранение новой версии (роль «Автор»)
+      description: >
+        Текст передаётся в поле text либо файлом (multipart). Если содержимое совпадает с последней версией,
+        новая версия не создаётся (409). Номер вычисляется по виду изменения.
+      parameters:
+        - { $ref: '#/components/parameters/DocumentId' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/VersionCreate' }
+          multipart/form-data:
+            schema:
+              type: object
+              required: [kind, file]
+              properties:
+                kind: { $ref: '#/components/schemas/ChangeKind' }
+                changeNote: { type: string, maxLength: 500 }
+                file: { type: string, format: binary }
+      responses:
+        '201':
+          description: Версия сохранена в статусе DRAFT
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/VersionSaved' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '409': { $ref: '#/components/responses/Problem' }
+        '413': { $ref: '#/components/responses/Problem' }
+        '415': { $ref: '#/components/responses/Problem' }
+  /versions/{versionId}:
+    get:
+      operationId: getVersion
+      tags: [Versions]
+      summary: Версия документа с текстом
+      parameters:
+        - { $ref: '#/components/parameters/VersionId' }
+      responses:
+        '200':
+          description: Версия
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/VersionFull' }
+        '404': { $ref: '#/components/responses/Problem' }
+    delete:
+      operationId: deleteDraftVersion
+      tags: [Versions]
+      summary: Удаление черновика (роль «Автор»)
+      description: Удаляются только черновики без цитат; опубликованные версии остаются в истории.
+      parameters:
+        - { $ref: '#/components/parameters/VersionId' }
+      responses:
+        '204': { description: Черновик удалён }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '409': { $ref: '#/components/responses/Problem' }
+  /versions/{versionId}/publish:
+    post:
+      operationId: publishVersion
+      tags: [Versions]
+      summary: Публикация версии (роль «Автор»)
+      description: >
+        В одной транзакции прежняя опубликованная версия получает статус REPLACED,
+        выбранная версия – PUBLISHED; создаётся задание индексации.
+      parameters:
+        - { $ref: '#/components/parameters/VersionId' }
+      responses:
+        '200':
+          description: Версия опубликована
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/VersionSummary' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '409': { $ref: '#/components/responses/Problem' }
+  /versions/{versionId}/revert:
+    post:
+      operationId: revertVersion
+      tags: [Versions]
+      summary: Вернуть содержимое заменённой версии в актуальную
+      description: >
+        Исходная версия не меняется. В одной транзакции создаётся новая версия
+        (либо используется подходящий черновик), она становится актуальной,
+        а прежняя опубликованная версия сохраняется в истории.
+      parameters:
+        - { $ref: '#/components/parameters/VersionId' }
+      responses:
+        '200':
+          description: Созданная версия опубликована
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/VersionSummary' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '409': { $ref: '#/components/responses/Problem' }
+  /versions/{fromId}/diff/{toId}:
+    get:
+      operationId: compareVersions
+      tags: [Versions]
+      summary: Сравнение двух версий одного документа по разделам
+      parameters:
+        - { name: fromId, in: path, required: true, schema: { type: integer, format: int64 } }
+        - { name: toId, in: path, required: true, schema: { type: integer, format: int64 } }
+      responses:
+        '200':
+          description: Изменения по разделам
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/SectionChange' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+  /assistant/questions:
+    post:
+      operationId: askQuestion
+      tags: [Assistant]
+      summary: Вопрос ассистенту по доступным документам
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/QuestionRequest' }
+      responses:
+        '200':
+          description: Ответ со ссылками, отказ либо найденные фрагменты без ответа
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AnswerResponse' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '429': { $ref: '#/components/responses/Problem' }
+  /assistant/questions/{progressId}/progress:
+    get:
+      operationId: getQuestionProgress
+      tags: [Assistant]
+      summary: Текущий этап обработки вопроса
+      parameters:
+        - in: path
+          name: progressId
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: Этап обработки, обновляемый по фактическому выполнению RAG-конвейера
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AssistantProgressResponse' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+  /assistant/sessions:
+    get:
+      operationId: listSessions
+      tags: [Assistant]
+      summary: Диалоги текущего пользователя
+      responses:
+        '200':
+          description: Список диалогов
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/SessionSummary' }
+  /assistant/messages/{messageId}/rating:
+    put:
+      operationId: rateMessage
+      tags: [Assistant]
+      summary: Оценка ответа ассистента
+      parameters:
+        - { name: messageId, in: path, required: true, schema: { type: integer, format: int64 } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [value]
+              properties:
+                value: { type: integer, enum: [-1, 1] }
+      responses:
+        '204': { description: Оценка сохранена }
+        '404': { $ref: '#/components/responses/Problem' }
+  /admin/users:
+    get:
+      operationId: listUsers
+      tags: [Admin]
+      summary: Пользователи и их роли (роль «Администратор»)
+      parameters:
+        - { name: q, in: query, schema: { type: string, maxLength: 200 } }
+      responses:
+        '200':
+          description: Пользователи
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/UserInfo' }
+        '403': { $ref: '#/components/responses/Problem' }
+    post:
+      operationId: createUser
+      tags: [Admin]
+      summary: Создание пользователя (роль «Администратор»)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UserCreate' }
+      responses:
+        '201':
+          description: Пользователь создан
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/UserInfo' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '409': { $ref: '#/components/responses/Problem' }
+  /admin/workspaces/{workspaceId}/members/{userId}:
+    put:
+      operationId: setMemberRoles
+      tags: [Admin]
+      summary: Назначение ролей пользователя в рабочем пространстве
+      parameters:
+        - { name: workspaceId, in: path, required: true, schema: { type: integer, format: int64 } }
+        - { name: userId, in: path, required: true, schema: { type: integer, format: int64 } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [roles]
+              properties:
+                roles:
+                  type: array
+                  items: { $ref: '#/components/schemas/Role' }
+      responses:
+        '204': { description: Роли назначены }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+  /admin/audit:
+    get:
+      operationId: listAudit
+      tags: [Admin]
+      summary: Журнал аудита
+      parameters:
+        - { name: userId, in: query, schema: { type: integer, format: int64 } }
+        - { name: entityType, in: query, schema: { type: string } }
+        - { name: page, in: query, schema: { type: integer, minimum: 0, default: 0 } }
+      responses:
+        '200':
+          description: Записи журнала от новых к старым
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/AuditRecord' }
+        '403': { $ref: '#/components/responses/Problem' }
+  /admin/reports/activity:
+    get:
+      operationId: activityReport
+      tags: [Admin]
+      summary: 'Отчёт об активности: версии и публикации по пространствам и авторам'
+      parameters:
+        - { name: from, in: query, required: true, schema: { type: string, format: date } }
+        - { name: to, in: query, required: true, schema: { type: string, format: date } }
+      responses:
+        '200':
+          description: Строки отчёта
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/ActivityRow' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+  /me:
+    get:
+      operationId: getCurrentUser
+      tags: [Reference]
+      summary: Текущий пользователь, его пространства и роли
+      responses:
+        '200':
+          description: Профиль и членство в пространствах
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/UserInfo' }
+        '401': { $ref: '#/components/responses/Problem' }
+  /document-types:
+    get:
+      operationId: listDocumentTypes
+      tags: [Reference]
+      summary: Справочник типов документов
+      responses:
+        '200':
+          description: Типы документов
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/DocumentType' }
+  /versions/{versionId}/file:
+    get:
+      operationId: downloadVersionFile
+      tags: [Versions]
+      summary: Исходный файл версии (если версия создана из файла)
+      parameters:
+        - { $ref: '#/components/parameters/VersionId' }
+      responses:
+        '200':
+          description: Файл версии в исходном формате
+          content:
+            application/octet-stream:
+              schema: { type: string, format: binary }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+  /versions/{versionId}/summary:
+    post:
+      operationId: summarizeVersion
+      tags: [Versions]
+      summary: Формирование сводки изменений по сравнению с предыдущей версией (роль «Автор»)
+      description: >
+        Сводку формирует языковая модель по результатам сравнения разделов; она сохраняется в версии
+        (поле change_summary), текст версии не меняется. Если модель недоступна, возвращается 503,
+        автор может записать сводку вручную.
+      parameters:
+        - { $ref: '#/components/parameters/VersionId' }
+      responses:
+        '200':
+          description: Сводка и список изменённых разделов
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ChangeSummary' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Problem' }
+  /assistant/drafts:
+    post:
+      operationId: generateDraft
+      tags: [Assistant]
+      summary: Черновик текста по запросу автора на основе опубликованных документов пространства (роль «Автор»)
+      description: >
+        Черновик строится по той же схеме, что и ответ ассистента: поиск фрагментов с учётом прав, запрос к модели,
+        проверка ссылок. Результат не сохраняется как версия: автор сам переносит нужный текст в новую версию.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/DraftRequest' }
+      responses:
+        '200':
+          description: Черновик со ссылками, отказ либо найденные фрагменты без текста
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DraftResponse' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '429': { $ref: '#/components/responses/Problem' }
+  /assistant/sessions/{sessionId}/messages:
+    get:
+      operationId: listSessionMessages
+      tags: [Assistant]
+      summary: Сообщения диалога с источниками
+      parameters:
+        - { name: sessionId, in: path, required: true, schema: { type: integer, format: int64 } }
+      responses:
+        '200':
+          description: Сообщения от старых к новым
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/ChatMessage' }
+        '404': { $ref: '#/components/responses/Problem' }
+  /admin/users/{userId}:
+    patch:
+      operationId: updateUser
+      tags: [Admin]
+      summary: Изменение имени пользователя, блокировка и разблокировка (роль «Администратор»)
+      parameters:
+        - { name: userId, in: path, required: true, schema: { type: integer, format: int64 } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UserUpdate' }
+      responses:
+        '200':
+          description: Пользователь обновлён
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/UserInfo' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+  /admin/workspaces:
+    get:
+      operationId: listWorkspaces
+      tags: [Admin]
+      summary: Рабочие пространства (роль «Администратор»)
+      responses:
+        '200':
+          description: Пространства
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Workspace' }
+        '403': { $ref: '#/components/responses/Problem' }
+    post:
+      operationId: createWorkspace
+      tags: [Admin]
+      summary: Создание рабочего пространства (роль «Администратор»)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/WorkspaceCreate' }
+      responses:
+        '201':
+          description: Пространство создано
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Workspace' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '409': { $ref: '#/components/responses/Problem' }
+  /admin/document-types:
+    post:
+      operationId: createDocumentType
+      tags: [Admin]
+      summary: Добавление типа документа (роль «Администратор»)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/DocumentTypeCreate' }
+      responses:
+        '201':
+          description: Тип добавлен
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DocumentType' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '409': { $ref: '#/components/responses/Problem' }
+  /admin/rag:
+    get:
+      operationId: getRagSettings
+      tags: [Admin]
+      summary: Действующие параметры RAG (роль «Администратор»)
+      description: Значения задаются конфигурацией развёртывания (переменные окружения) и в интерфейсе только отображаются.
+      responses:
+        '200':
+          description: Параметры
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RagSettings' }
+        '403': { $ref: '#/components/responses/Problem' }
+  /admin/rag/reindex:
+    post:
+      operationId: startReindex
+      tags: [Admin]
+      summary: Запуск переиндексации (роль «Администратор»)
+      description: >
+        Создаёт задания индексации для всех версий, у которых есть фрагменты, включая замещённые версии
+        (они нужны режиму «на дату»). Фрагменты не удаляются, обновляются только векторы.
+      responses:
+        '202':
+          description: Задания созданы
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ReindexResponse' }
+        '403': { $ref: '#/components/responses/Problem' }
+  /admin/reports/summary:
+    get:
+      operationId: summaryReport
+      tags: [Admin]
+      summary: 'Сводный отчёт: версии по статусам, использование ассистента, доля отказов (роль «Администратор»)'
+      parameters:
+        - { name: from, in: query, required: true, schema: { type: string, format: date } }
+        - { name: to, in: query, required: true, schema: { type: string, format: date } }
+      responses:
+        '200':
+          description: Показатели за период
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SummaryReport' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  parameters:
+    DocumentId:
+      name: documentId
+      in: path
+      required: true
+      schema: { type: integer, format: int64 }
+    VersionId:
+      name: versionId
+      in: path
+      required: true
+      schema: { type: integer, format: int64 }
+  responses:
+    Problem:
+      description: Ошибка (RFC 9457)
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+  schemas:
+    Role:
+      type: string
+      enum: [READER, AUTHOR, ADMIN]
+    VersionStatus:
+      type: string
+      enum: [DRAFT, PUBLISHED, REPLACED]
+    ChangeKind:
+      type: string
+      description: MAJOR – существенное изменение (номер major + 1), MINOR – небольшое (minor + 1)
+      enum: [MAJOR, MINOR]
+    Problem:
+      type: object
+      required: [type, title, status]
+      properties:
+        type: { type: string, example: 'https://versadoc.example.org/problems/no-changes' }
+        title: { type: string, example: Содержимое не изменилось }
+        status: { type: integer, example: 409 }
+        detail: { type: string }
+        instance: { type: string }
+        errors:
+          type: array
+          items:
+            type: object
+            properties:
+              field: { type: string }
+              message: { type: string }
+    LoginRequest:
+      type: object
+      required: [email, password]
+      properties:
+        email: { type: string, format: email }
+        password: { type: string, format: password, minLength: 8, maxLength: 128 }
+    TokenResponse:
+      type: object
+      required: [accessToken, expiresIn]
+      properties:
+        accessToken: { type: string }
+        refreshToken: { type: string }
+        expiresIn: { type: integer, description: 'Срок действия токена доступа, секунд' }
+    DocumentCreate:
+      type: object
+      required: [workspaceId, typeId, title, text]
+      properties:
+        workspaceId: { type: integer, format: int64 }
+        typeId: { type: integer }
+        title: { type: string, minLength: 1, maxLength: 300 }
+        text: { type: string, minLength: 1 }
+        changeNote: { type: string, maxLength: 500 }
+    DocumentItem:
+      type: object
+      properties:
+        documentId: { type: integer, format: int64 }
+        title: { type: string }
+        type: { type: string }
+        workspace: { type: string }
+        version: { type: string, example: '2.1' }
+        status: { $ref: '#/components/schemas/VersionStatus' }
+        publishedAt: { type: string, format: date-time, nullable: true }
+    DocumentPage:
+      type: object
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/DocumentItem' }
+        page: { type: integer }
+        totalElements: { type: integer, format: int64 }
+    DocumentCard:
+      type: object
+      properties:
+        documentId: { type: integer, format: int64 }
+        title: { type: string }
+        type: { type: string }
+        workspaceId: { type: integer, format: int64 }
+        owner: { type: string }
+        createdAt: { type: string, format: date-time }
+        current: { $ref: '#/components/schemas/VersionSummary' }
+    VersionSummary:
+      type: object
+      properties:
+        versionId: { type: integer, format: int64 }
+        number: { type: string, example: '2.1' }
+        status: { $ref: '#/components/schemas/VersionStatus' }
+        author: { type: string }
+        createdAt: { type: string, format: date-time }
+        publishedAt: { type: string, format: date-time, nullable: true }
+        replacedAt: { type: string, format: date-time, nullable: true }
+        changeNote: { type: string, nullable: true }
+        changeSummary: { type: string, nullable: true, description: 'Краткое изложение изменений, сформированное языковой моделью (после POST summary)' }
+    VersionFull:
+      allOf:
+        - $ref: '#/components/schemas/VersionSummary'
+        - type: object
+          properties:
+            text: { type: string }
+            contentHash: { type: string, description: SHA-256 нормализованного текста }
+            hasSourceFile: { type: boolean }
+    VersionCreate:
+      type: object
+      required: [kind, text]
+      properties:
+        kind: { $ref: '#/components/schemas/ChangeKind' }
+        text: { type: string, minLength: 1 }
+        baseVersionId: { type: integer, format: int64, description: Версия-основа (для восстановления прежней редакции) }
+        changeNote: { type: string, maxLength: 500 }
+    SectionChange:
+      type: object
+      properties:
+        section: { type: string }
+        change: { type: string, enum: [ADDED, REMOVED, CHANGED] }
+        before: { type: string, nullable: true }
+        after: { type: string, nullable: true }
+    VersionSaved:
+      type: object
+      properties:
+        version: { $ref: '#/components/schemas/VersionSummary' }
+        changes:
+          type: array
+          items: { $ref: '#/components/schemas/SectionChange' }
+    QuestionRequest:
+      type: object
+      required: [question]
+      properties:
+        question: { type: string, minLength: 1, maxLength: 2000 }
+        progressId: { type: string, format: uuid, nullable: true }
+        sessionId: { type: integer, format: int64, nullable: true }
+        workspaceId: { type: integer, format: int64, nullable: true }
+        asOf: { type: string, format: date, nullable: true }
+    AssistantProgressResponse:
+      type: object
+      required: [phase]
+      properties:
+        phase:
+          type: string
+          enum: [WAITING, VALIDATING, SEARCHING, PREPARING, GENERATING, VERIFYING, COMPLETE]
+    Citation:
+      type: object
+      properties:
+        n: { type: integer, description: Номер ссылки в тексте ответа }
+        documentId: { type: integer, format: int64 }
+        document: { type: string }
+        version: { type: string }
+        section: { type: string, nullable: true }
+        score: { type: number, format: float }
+        excerpt: { type: string }
+    AnswerResponse:
+      type: object
+      required: [status, text]
+      properties:
+        messageId: { type: integer, format: int64 }
+        sessionId: { type: integer, format: int64 }
+        status:
+          type: string
+          description: ANSWER – ответ со ссылками; REFUSAL – отказ; FRAGMENTS_ONLY – показаны только фрагменты
+          enum: [ANSWER, REFUSAL, FRAGMENTS_ONLY]
+        text: { type: string }
+        citations:
+          type: array
+          items: { $ref: '#/components/schemas/Citation' }
+    SessionSummary:
+      type: object
+      properties:
+        sessionId: { type: integer, format: int64 }
+        createdAt: { type: string, format: date-time }
+        firstQuestion: { type: string }
+    UserInfo:
+      type: object
+      properties:
+        userId: { type: integer, format: int64 }
+        email: { type: string, format: email }
+        fullName: { type: string }
+        active: { type: boolean }
+        memberships:
+          type: array
+          items:
+            type: object
+            properties:
+              workspaceId: { type: integer, format: int64 }
+              workspace: { type: string }
+              roles:
+                type: array
+                items: { $ref: '#/components/schemas/Role' }
+    AuditRecord:
+      type: object
+      properties:
+        createdAt: { type: string, format: date-time }
+        actor: { type: string }
+        action: { type: string }
+        entityType: { type: string }
+        entityId: { type: integer, format: int64, nullable: true }
+        details: { type: object, additionalProperties: true }
+    ActivityRow:
+      type: object
+      properties:
+        workspace: { type: string }
+        author: { type: string }
+        versionsSaved: { type: integer }
+        versionsPublished: { type: integer }
+    DocumentType:
+      type: object
+      properties:
+        typeId: { type: integer }
+        name: { type: string }
+        description: { type: string, nullable: true }
+    DocumentTypeCreate:
+      type: object
+      required: [name]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 100 }
+        description: { type: string, maxLength: 500 }
+    ChangeSummary:
+      type: object
+      properties:
+        versionId: { type: integer, format: int64 }
+        summary: { type: string }
+        changes:
+          type: array
+          items: { $ref: '#/components/schemas/SectionChange' }
+    DraftRequest:
+      type: object
+      required: [workspaceId, instruction]
+      properties:
+        workspaceId: { type: integer, format: int64 }
+        instruction: { type: string, minLength: 1, maxLength: 2000, description: Что должен содержать черновик }
+        documentId: { type: integer, format: int64, nullable: true, description: 'Документ, для которого готовится текст' }
+    DraftResponse:
+      type: object
+      required: [status, text]
+      properties:
+        status:
+          type: string
+          enum: [ANSWER, REFUSAL, FRAGMENTS_ONLY]
+        text: { type: string }
+        citations:
+          type: array
+          items: { $ref: '#/components/schemas/Citation' }
+    ChatMessage:
+      type: object
+      properties:
+        messageId: { type: integer, format: int64 }
+        role: { type: string, enum: [user, assistant] }
+        content: { type: string }
+        isRefusal: { type: boolean }
+        rating: { type: integer, enum: [-1, 1], nullable: true }
+        createdAt: { type: string, format: date-time }
+        citations:
+          type: array
+          items: { $ref: '#/components/schemas/Citation' }
+    UserCreate:
+      type: object
+      required: [email, fullName, password]
+      properties:
+        email: { type: string, format: email }
+        fullName: { type: string, minLength: 1, maxLength: 200 }
+        password: { type: string, format: password, minLength: 8, maxLength: 128, description: Начальный пароль }
+    UserUpdate:
+      type: object
+      properties:
+        fullName: { type: string, minLength: 1, maxLength: 200 }
+        active: { type: boolean, description: 'false – блокировка пользователя' }
+    Workspace:
+      type: object
+      properties:
+        workspaceId: { type: integer, format: int64 }
+        name: { type: string }
+        description: { type: string, nullable: true }
+    WorkspaceCreate:
+      type: object
+      required: [name]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 200 }
+        description: { type: string, maxLength: 500 }
+    RagSettings:
+      type: object
+      description: Параметры, заданные конфигурацией развёртывания
+      properties:
+        embeddingModel: { type: string }
+        dimension: { type: integer, example: 1024 }
+        chunkSize: { type: integer, example: 1000 }
+        chunkOverlap: { type: integer, example: 100 }
+        topK: { type: integer, example: 5 }
+        minScore: { type: number, format: float, example: 0.45 }
+        contextLimit: { type: integer, example: 6000 }
+        questionLimit: { type: integer, example: 2000 }
+    ReindexResponse:
+      type: object
+      properties:
+        jobsCreated: { type: integer }
+    SummaryReport:
+      type: object
+      properties:
+        versions:
+          type: array
+          description: Число версий и документов по статусам на момент запроса
+          items:
+            type: object
+            properties:
+              status: { $ref: '#/components/schemas/VersionStatus' }
+              versions: { type: integer }
+              documents: { type: integer }
+        assistant:
+          type: object
+          description: Использование ассистента за период
+          properties:
+            questions: { type: integer }
+            answers: { type: integer }
+            refusals: { type: integer }
+            refusalPercent: { type: number, format: float, nullable: true }

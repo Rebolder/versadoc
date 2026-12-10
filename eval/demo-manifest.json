@@ -1,0 +1,172 @@
+[
+ {
+  "workspace": "Бухгалтерия",
+  "type": "Регламент",
+  "title": "Регламент предоставления отпусков",
+  "versions": [
+   {
+    "file": "01-otpusk-v1.md",
+    "kind": "MAJOR",
+    "note": "Первая редакция регламента",
+    "publish": true,
+    "backdate": "2026-01-10"
+   },
+   {
+    "file": "01-otpusk-v2.md",
+    "kind": "MAJOR",
+    "note": "Срок подачи заявления сокращён до 10 дней, добавлен раздел о переносе отпуска",
+    "publish": true,
+    "backdate": "2026-03-01"
+   },
+   {
+    "file": "01-otpusk-v3-draft.md",
+    "kind": "MINOR",
+    "note": "Проект: срок подачи заявления 7 дней",
+    "publish": false
+   }
+  ]
+ },
+ {
+  "workspace": "Бухгалтерия",
+  "type": "Положение",
+  "title": "Положение о служебных командировках",
+  "versions": [
+   {
+    "file": "02-komandirovki.md",
+    "kind": "MAJOR",
+    "note": "Первая редакция",
+    "publish": true
+   }
+  ]
+ },
+ {
+  "workspace": "Бухгалтерия",
+  "type": "Инструкция",
+  "title": "Порядок оформления авансовых отчётов",
+  "versions": [
+   {
+    "file": "03-avansovye-otchety.md",
+    "kind": "MAJOR",
+    "note": "Первая редакция",
+    "publish": true
+   }
+  ]
+ },
+ {
+  "workspace": "Бухгалтерия",
+  "type": "Инструкция",
+  "title": "Инструкция по работе с первичными документами",
+  "versions": [
+   {
+    "file": "04-pervichnye-dokumenty.md",
+    "kind": "MAJOR",
+    "note": "Первая редакция",
+    "publish": true
+   }
+  ]
+ },
+ {
+  "workspace": "Бухгалтерия",
+  "type": "Регламент",
+  "title": "Регламент закрытия отчётного периода",
+  "versions": [
+   {
+    "file": "05-zakrytie-perioda.md",
+    "kind": "MAJOR",
+    "note": "Первая редакция",
+    "publish": true
+   }
+  ]
+ },
+ {
+  "workspace": "Бухгалтерия",
+  "type": "Положение",
+  "title": "Положение об оплате труда и премировании",
+  "versions": [
+   {
+    "file": "06-oplata-truda.md",
+    "kind": "MAJOR",
+    "note": "Первая редакция",
+    "publish": true
+   }
+  ]
+ },
+ {
+  "workspace": "ИТ-отдел",
+  "type": "Регламент",
+  "title": "Регламент резервного копирования",
+  "versions": [
+   {
+    "file": "07-rezervnoe-kopirovanie.md",
+    "kind": "MAJOR",
+    "note": "Первая редакция",
+    "publish": true
+   }
+  ]
+ },
+ {
+  "workspace": "ИТ-отдел",
+  "type": "Инструкция",
+  "title": "Инструкция по подключению к VPN",
+  "versions": [
+   {
+    "file": "08-vpn.md",
+    "kind": "MAJOR",
+    "note": "Первая редакция",
+    "publish": true
+   }
+  ]
+ },
+ {
+  "workspace": "ИТ-отдел",
+  "type": "Положение",
+  "title": "Политика паролей и учётных записей",
+  "versions": [
+   {
+    "file": "09-politika-paroley.md",
+    "kind": "MAJOR",
+    "note": "Первая редакция",
+    "publish": true
+   }
+  ]
+ },
+ {
+  "workspace": "ИТ-отдел",
+  "type": "Регламент",
+  "title": "Регламент обработки заявок службы поддержки",
+  "versions": [
+   {
+    "file": "10-zayavki-podderzhka.md",
+    "kind": "MAJOR",
+    "note": "Первая редакция",
+    "publish": true
+   }
+  ]
+ },
+ {
+  "workspace": "ИТ-отдел",
+  "type": "Инструкция",
+  "title": "Порядок выдачи и возврата оборудования",
+  "versions": [
+   {
+    "file": "11-oborudovanie.md",
+    "kind": "MAJOR",
+    "note": "Первая редакция",
+    "publish": true
+   }
+  ]
+ },
+ {
+  "workspace": "ИТ-отдел",
+  "type": "Инструкция",
+  "title": "Инструкция по реагированию на инциденты информационной безопасности",
+  "versions": [
+   {
+    "file": "12-incidenty-ib.md",
+    "kind": "MAJOR",
+    "note": "Первая редакция",
+    "publish": true
+   }
+  ]
+ }
+]

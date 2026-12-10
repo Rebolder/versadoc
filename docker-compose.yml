@@ -1,0 +1,74 @@
+# Развёртывание одной командой:  cp deploy/.env.example .env  (отредактировать)  &&  docker compose up -d --build
+# Имитатор языковой модели (для демонстрации без внешнего сервиса):  docker compose --profile stub up -d --build
+name: versadoc
+
+services:
+  db:
+    image: pgvector/pgvector:pg16
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: versadoc
+      POSTGRES_USER: versadoc
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?задайте DB_PASSWORD в .env}
+    volumes:
+      - dbdata:/var/lib/postgresql/data
+      - ./deploy/db-init.sql:/docker-entrypoint-initdb.d/10-extensions.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U versadoc -d versadoc"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  app:
+    build:
+      context: .
+      dockerfile: deploy/Dockerfile
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DB_URL: jdbc:postgresql://db:5432/versadoc
+      DB_USER: versadoc
+      DB_PASSWORD: ${DB_PASSWORD}
+      JWT_SECRET: ${JWT_SECRET:?задайте JWT_SECRET (не менее 32 символов) в .env}
+      ADMIN_EMAIL: ${ADMIN_EMAIL:-admin@example.org}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:?задайте ADMIN_PASSWORD в .env}
+      LLM_URL: ${LLM_URL:-http://llm-stub:9090}
+      LLM_API_KEY: ${LLM_API_KEY:-}
+      EMBEDDING_MODEL: ${EMBEDDING_MODEL:-text-embedding}
+      CHAT_MODEL: ${CHAT_MODEL:-chat}
+      RAG_MIN_SCORE: ${RAG_MIN_SCORE:-0.45}
+      ASSISTANT_RATE_PER_MIN: ${ASSISTANT_RATE_PER_MIN:-20}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      MAIL_FROM: ${MAIL_FROM:-versadoc@example.org}
+      PUBLIC_URL: ${PUBLIC_URL:-http://localhost}
+    volumes:
+      - files:/data/files
+
+  llm-stub:
+    profiles: ["stub"]
+    build:
+      context: .
+      dockerfile: deploy/Dockerfile
+    restart: unless-stopped
+    command: ["bash", "scripts/run-stub.sh"]
+    environment:
+      STUB_PORT: "9090"
+
+  nginx:
+    image: nginx:stable-alpine
+    restart: unless-stopped
+    depends_on:
+      - app
+    ports:
+      - "${HTTP_PORT:-80}:80"
+    volumes:
+      - ./deploy/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+
+volumes:
+  dbdata:
+  files:

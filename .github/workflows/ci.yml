@@ -1,0 +1,71 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  browser:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: eval/ui/package-lock.json
+      - name: Install browser test dependencies
+        run: |
+          npm ci --prefix eval/ui
+          npx --prefix eval/ui playwright install --with-deps chromium
+      - name: Configure test environment
+        run: |
+          cat > .env <<'EOF'
+          DB_PASSWORD=versadoc-ci-db-password
+          JWT_SECRET=versadoc-ci-jwt-secret-at-least-32-characters
+          ADMIN_EMAIL=admin@example.org
+          ADMIN_PASSWORD=VersaDoc-2026
+          HTTP_PORT=8080
+          EOF
+      - name: Start application with model stub
+        run: docker compose --profile stub up -d --build
+      - name: Run server integration tests
+        run: |
+          docker compose exec -T db createdb -U versadoc -O versadoc versadoc_test
+          container_id="$(docker compose ps -q app)"
+          docker cp server/src/test/java/AlgoTests.java "$container_id:/tmp/AlgoTests.java"
+          docker cp server/src/test/java/UnitTests.java "$container_id:/tmp/UnitTests.java"
+          docker cp server/src/test/java/IntegrationTests.java "$container_id:/tmp/IntegrationTests.java"
+          docker compose exec -T app bash -c 'cd /app/server && mkdir -p /tmp/vd-test && CP="versadoc.jar:/usr/share/java/postgresql.jar:/usr/share/java/jackson-core.jar:/usr/share/java/jackson-databind.jar:/usr/share/java/jackson-annotations.jar:/usr/share/java/jbcrypt.jar:/usr/share/java/pdfbox2.jar:/usr/share/java/fontbox2.jar:/usr/share/java/commons-logging.jar:/usr/share/java/jakarta-mail.jar:/usr/share/java/jakarta-activation.jar" && javac -encoding UTF-8 -cp "$CP" -d /tmp/vd-test /tmp/AlgoTests.java /tmp/UnitTests.java /tmp/IntegrationTests.java && java -Djava.awt.headless=true -cp "/tmp/vd-test:$CP" AlgoTests && java -Djava.awt.headless=true -cp "/tmp/vd-test:$CP" UnitTests && TEST_DB_URL=jdbc:postgresql://db:5432/versadoc_test TEST_DB_USER=versadoc TEST_DB_PASSWORD=versadoc-ci-db-password java -Djava.awt.headless=true -cp "/tmp/vd-test:$CP" IntegrationTests'
+      - name: Seed demo documents
+        run: |
+          healthy=false
+          for attempt in $(seq 1 60); do
+            if curl -fsS http://localhost:8080/api/v1/health; then healthy=true; break; fi
+            sleep 2
+          done
+          test "$healthy" = true
+          docker compose exec -T -u root app mkdir -p /app/eval/corpus
+          container_id="$(docker compose ps -q app)"
+          docker cp eval/demo-manifest.json "$container_id:/app/eval/demo-manifest.json"
+          docker cp eval/corpus/. "$container_id:/app/eval/corpus/"
+          docker compose exec -T app java -cp "server/versadoc.jar:/usr/share/java/postgresql.jar:/usr/share/java/jackson-core.jar:/usr/share/java/jackson-databind.jar:/usr/share/java/jackson-annotations.jar:/usr/share/java/jbcrypt.jar:/usr/share/java/pdfbox2.jar:/usr/share/java/fontbox2.jar:/usr/share/java/commons-logging.jar:/usr/share/java/jakarta-mail.jar:/usr/share/java/jakarta-activation.jar" versadoc.tools.SeedDemo \
+            http://localhost:8080 admin@example.org VersaDoc-2026 eval
+          for attempt in $(seq 1 60); do
+            pending="$(docker compose exec -T db psql -U versadoc -d versadoc -Atc \
+              "SELECT count(*) FROM index_jobs WHERE status IN ('PENDING', 'RUNNING')")"
+            if [ "$pending" = "0" ]; then break; fi
+            sleep 2
+          done
+          test "$pending" = "0"
+      - name: Run browser scenarios
+        env:
+          VERSADOC_TEST_PASSWORD: VersaDoc-2026
+          VERSADOC_ADMIN_EMAIL: admin@example.org
+        run: npm test --prefix eval/ui -- http://localhost:8080
+      - name: Stop containers
+        if: always()
+        run: docker compose down -v

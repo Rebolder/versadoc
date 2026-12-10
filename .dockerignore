@@ -1,0 +1,10 @@
+.env
+**/.env
+.git
+.github
+eval
+installer
+**/node_modules
+**/dist
+**/bin
+**/obj
